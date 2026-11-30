@@ -101,7 +101,7 @@ public sealed class MappingTheRealmIpc
         MovementOptions? movementOptions = null)
     {
         token.ThrowIfCancellationRequested();
-        RequireVersion(5);
+        RequireVersion(6);
         return canReach.InvokeFunc(territory, position, token, movementOptions).WaitAsync(token);
     }
 
@@ -114,7 +114,7 @@ public sealed class MappingTheRealmIpc
     private async Task RunRouteAsync(Func<Task> start, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        RequireVersion(5);
+        RequireVersion(6);
         var route = start();
         using var cancellation = token.Register(Stop);
         await route.WaitAsync(token);

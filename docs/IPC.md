@@ -14,7 +14,7 @@ public Plugin(IDalamudPluginInterface pluginInterface)
 
 public async Task GoToVendor(uint enpcId, CancellationToken token)
 {
-    if (!navigator.IsAvailable || navigator.ApiVersion < 5)
+    if (!navigator.IsAvailable || navigator.ApiVersion < 6)
         throw new InvalidOperationException("MappingTheRealm is unavailable.");
 
     await navigator.PathToEnpcAsync(enpcId, token);
@@ -23,7 +23,7 @@ public async Task GoToVendor(uint enpcId, CancellationToken token)
 
 All route methods complete when travel finishes or fail with an exception. Only one route can run at a time. Cancelling the token passed to a route method calls `Stop`; `Stop` only cancels a route started by your plugin. `IsPathing` reports any active MappingTheRealm route. Housing wards are numbered 1 through 30 and plots 1 through 60 in IPC calls.
 
-Every route method and `CanReachAsync` accepts an optional final `MovementOptions? movementOptions = null` argument. These methods require API 5.
+Every route method and `CanReachAsync` accepts an optional final `MovementOptions? movementOptions = null` argument. This version of the C# client requires API 6 for route and reachability calls.
 
 | Method | Purpose |
 | --- | --- |
@@ -44,7 +44,7 @@ Every route method and `CanReachAsync` accepts an optional final `MovementOption
 
 Automatic ENPC and EOBJ searches skip restricted territory placements outside the current territory. For an intentional visit, pass the exact territory ID to `PathToInteractableAsync`. The route needs a supported entrance and any required unlocks.
 
-`ApiVersion` returns 5 for this release. API 4 introduced `PathToArea` and `GetMovementPolicy`. For area routes, pass `false` for horizontal distance or `true` to include height. The area route tries a bounded set of candidate endpoints and reports an error if none can be reached.
+`ApiVersion` returns 6 for this release. API 4 introduced `PathToArea` and `GetMovementPolicy`. For area routes, pass `false` for horizontal distance or `true` to include height. When changing territories, area routes rank entrances using estimated travel to the target area. Once inside, the route tries a bounded set of candidate endpoints and reports an error if none can be reached.
 
 ### Per-request movement options
 
@@ -58,9 +58,11 @@ await navigator.PathToInteractableAsync(133, 2001690, token,
     movementOptions: new MovementOptions { UseMount = false }, range: 3f);
 ```
 
-Options cover `UseMount`, `UseMountRoulette`, `MountId`, `UseFlight`, `UseSprint`, `MinMountDistance`, and `MinRunDistance`. Set `UseMountRoulette = false` when you want to select a specific `MountId`. Disabling mounts also disables personal flight. A request that explicitly forbids flight requires the character to land before moving. An unmounted request dismounts on the ground if needed. Game unlocks and zone restrictions still apply.
+Mount, flight, and sprint options cover `UseMount`, `UseMountRoulette`, `MountId`, `UseFlight`, `UseSprint`, `MinMountDistance`, and `MinRunDistance`. Set `UseMountRoulette = false` when you want to select a specific `MountId`. Disabling mounts also disables personal flight. A request that explicitly forbids flight requires the character to land before moving. An unmounted request dismounts on the ground if needed. Game unlocks and zone restrictions still apply.
 
-API 5 changes the signatures of the original IPC channels. Raw callers must pass the final `MovementOptions?` argument explicitly, even when it is `null`. The two interactable channels take a `float range` immediately before the options. Pass `0f` for the default interaction range.
+API 6 adds `UseAetherytes`, `UseAethernet`, `UseWarps`, `UseChocoboPorter`, `UseConnectionCheck`, `MinimumGilReserve`, and `ExcludedAetheryteIds`. A supplied exclusion array replaces the current list for that request. An empty array clears it for the request. `UseConnectionCheck` controls live navmesh checks during planning. `CanReachAsync` uses the transport graph without a live navmesh check.
+
+API 6 keeps the route signatures introduced in API 5. Raw callers must pass the final `MovementOptions?` argument explicitly, even when it is `null`. The two interactable channels take a `float range` immediately before the options. Pass `0f` for the default interaction range.
 
 The overload without coordinates calls `MappingTheRealm.PathToInteractableById`. For example, `PathToInteractableAsync(128, 48, token)` and `PathToInteractableAsync(128, Vector3.Zero, 48, token)` both look up the same aethernet shard. The lookup fails if the specified territory has no indexed placement for that ID. If an ID has several indexed placements in a territory, the lookup uses the first match. Pass explicit nonzero coordinates to choose a specific placement.
 
