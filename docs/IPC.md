@@ -25,10 +25,16 @@ All route methods complete when travel finishes or fail with an exception. Only 
 
 Every route method and `CanReachAsync` accepts an optional final `MovementOptions? movementOptions = null` argument. This version of the C# client requires API 6 for route and reachability calls.
 
+API 7 adds `FindClosestDestinationAsync`, which calls `MappingTheRealm.FindClosestDestination` with signature
+`Task<int>((uint TerritoryId, Vector3 Position)[] destinations, CancellationToken token)`.
+It returns the zero-based index of the lowest estimated-cost reachable destination, or `-1` when none qualify.
+Ties keep input order. The query uses the current player origin and configured movement settings and does not start travel.
+
 | Method | Purpose |
 | --- | --- |
 | `PathToTerritoryAsync(uint territoryId, CancellationToken token)` | Enter a territory. |
 | `PathToAsync(uint territoryId, Vector3 position, CancellationToken token)` | Move to a position, including travel across territories. |
+| `PathToAllowPartialAsync(uint territoryId, Vector3 position, CancellationToken token)` | Try the exact route, then attempt a partial walk inside the destination territory if no exact route can be planned. |
 | `PathToAreaAsync(uint territoryId, Vector3 center, float radius, bool includeHeight, CancellationToken token)` | Move to reachable ground within the given radius. |
 | `GetMovementPolicy()` | Read the current mount, roulette, mount ID, flight, sprint, and minimum mount and sprint distances as a named tuple. Requires API 4. |
 | `PathToHousingAsync(uint territoryId, Vector3 position, int ward, CancellationToken token)` | Move to housing coordinates in a ward. |
@@ -44,7 +50,9 @@ Every route method and `CanReachAsync` accepts an optional final `MovementOption
 
 Automatic ENPC and EOBJ searches skip restricted territory placements outside the current territory. For an intentional visit, pass the exact territory ID to `PathToInteractableAsync`. The route needs a supported entrance and any required unlocks.
 
-`ApiVersion` returns 6 for this release. API 4 introduced `PathToArea` and `GetMovementPolicy`. For area routes, pass `false` for horizontal distance or `true` to include height. When changing territories, area routes rank entrances using estimated travel to the target area. Once inside, the route tries a bounded set of candidate endpoints and reports an error if none can be reached.
+`ApiVersion` returns 8 for this release. API 4 introduced `PathToArea` and `GetMovementPolicy`. For area routes, pass `false` for horizontal distance or `true` to include height. When changing territories, area routes rank entrances using estimated travel to the target area. Once inside, the route tries a bounded set of candidate endpoints and reports an error if none can be reached.
+
+API 8 adds `PathToAllowPartial`. It returns `(bool ReachedDestination, uint TerritoryId, Vector3 Position)` after movement stops. `Position` is the live stopping position, and `ReachedDestination` uses the normal 1.5-yalm arrival tolerance in three dimensions. A partial route uses a measured ground waypoint that makes progress toward the goal. The call throws if it cannot find such a waypoint or if movement fails. Use `PathTo` for steps that require arrival.
 
 ### Per-request movement options
 
@@ -66,4 +74,4 @@ API 6 keeps the route signatures introduced in API 5. Raw callers must pass the 
 
 The overload without coordinates calls `MappingTheRealm.PathToInteractableById`. For example, `PathToInteractableAsync(128, 48, token)` and `PathToInteractableAsync(128, Vector3.Zero, 48, token)` both look up the same aethernet shard. The lookup fails if the specified territory has no indexed placement for that ID. If an ID has several indexed placements in a territory, the lookup uses the first match. Pass explicit nonzero coordinates to choose a specific placement.
 
-For either overload, `range: 0` uses the game's interaction range check and aims 0.5 yalms inside the horizontal limit. A positive range measures world distance in yalms from the player to a loaded, targetable object with the supplied base ID. For example, `await navigator.PathToInteractableAsync(128, 48, token, range: 10f);` stops within 10 yalms of the shard.
+For either overload, `range: 0` uses the game's interaction range check and aims 0.5 yalms inside the horizontal limit. For event NPCs and objects it also tries to finish within 2 yalms in world distance when it can verify a short walking approach. A positive range measures world distance in yalms from the player to a loaded, targetable object with the supplied base ID. For example, `await navigator.PathToInteractableAsync(128, 48, token, range: 10f);` stops within 10 yalms of the shard.

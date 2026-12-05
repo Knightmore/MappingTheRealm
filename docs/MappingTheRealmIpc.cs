@@ -7,6 +7,7 @@ using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Ipc.Exceptions;
 
 using MovementPolicy = (bool UseMount, bool UseMountRoulette, uint MountId, bool UseFlight, bool UseSprint, uint MinMountDistance, uint MinRunDistance);
+using PartialPathResult = (bool ReachedDestination, uint TerritoryId, System.Numerics.Vector3 Position);
 
 namespace MappingTheRealm.Ipc;
 
@@ -16,6 +17,7 @@ public sealed class MappingTheRealmIpc
     private readonly ICallGateSubscriber<bool> isPathing;
     private readonly ICallGateSubscriber<uint, MovementOptions?, Task> pathToTerritory;
     private readonly ICallGateSubscriber<uint, Vector3, MovementOptions?, Task> pathTo;
+    private readonly ICallGateSubscriber<uint, Vector3, MovementOptions?, Task<PartialPathResult>> pathToAllowPartial;
     private readonly ICallGateSubscriber<uint, Vector3, float, bool, MovementOptions?, Task> pathToArea;
     private readonly ICallGateSubscriber<MovementPolicy> getMovementPolicy;
     private readonly ICallGateSubscriber<uint, Vector3, int, MovementOptions?, Task> pathToHousing;
@@ -27,6 +29,7 @@ public sealed class MappingTheRealmIpc
     private readonly ICallGateSubscriber<uint, MovementOptions?, Task> pathToEnpc;
     private readonly ICallGateSubscriber<uint, Vector3, CancellationToken, MovementOptions?, Task<bool>> canReach;
     private readonly ICallGateSubscriber<uint[], MovementOptions?, Task> pathToNearestEobj;
+    private readonly ICallGateSubscriber<(uint TerritoryId, Vector3 Position)[], CancellationToken, Task<int>> findClosestDestination;
     private readonly ICallGateSubscriber<object> stop;
 
     public MappingTheRealmIpc(IDalamudPluginInterface pluginInterface)
@@ -35,6 +38,7 @@ public sealed class MappingTheRealmIpc
         isPathing = pluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.IsPathing");
         pathToTerritory = pluginInterface.GetIpcSubscriber<uint, MovementOptions?, Task>("MappingTheRealm.PathToTerritory");
         pathTo = pluginInterface.GetIpcSubscriber<uint, Vector3, MovementOptions?, Task>("MappingTheRealm.PathTo");
+        pathToAllowPartial = pluginInterface.GetIpcSubscriber<uint, Vector3, MovementOptions?, Task<PartialPathResult>>("MappingTheRealm.PathToAllowPartial");
         pathToArea = pluginInterface.GetIpcSubscriber<uint, Vector3, float, bool, MovementOptions?, Task>("MappingTheRealm.PathToArea");
         getMovementPolicy = pluginInterface.GetIpcSubscriber<MovementPolicy>("MappingTheRealm.GetMovementPolicy");
         pathToHousing = pluginInterface.GetIpcSubscriber<uint, Vector3, int, MovementOptions?, Task>("MappingTheRealm.PathToHousing");
@@ -46,6 +50,8 @@ public sealed class MappingTheRealmIpc
         pathToEnpc = pluginInterface.GetIpcSubscriber<uint, MovementOptions?, Task>("MappingTheRealm.PathToEnpc");
         canReach = pluginInterface.GetIpcSubscriber<uint, Vector3, CancellationToken, MovementOptions?, Task<bool>>("MappingTheRealm.CanReach");
         pathToNearestEobj = pluginInterface.GetIpcSubscriber<uint[], MovementOptions?, Task>("MappingTheRealm.PathToNearestEobj");
+        findClosestDestination = pluginInterface.GetIpcSubscriber<(uint TerritoryId, Vector3 Position)[], CancellationToken, Task<int>>(
+            "MappingTheRealm.FindClosestDestination");
         stop = pluginInterface.GetIpcSubscriber<object>("MappingTheRealm.Stop");
     }
 
@@ -60,6 +66,16 @@ public sealed class MappingTheRealmIpc
     public Task PathToAsync(uint territory, Vector3 position, CancellationToken token,
         MovementOptions? movementOptions = null) =>
         RunRouteAsync(() => pathTo.InvokeFunc(territory, position, movementOptions), token);
+
+    public async Task<PartialPathResult> PathToAllowPartialAsync(uint territory, Vector3 position, CancellationToken token,
+        MovementOptions? movementOptions = null)
+    {
+        token.ThrowIfCancellationRequested();
+        RequireVersion(8);
+        var route = pathToAllowPartial.InvokeFunc(territory, position, movementOptions);
+        using var cancellation = token.Register(Stop);
+        return await route.WaitAsync(token);
+    }
 
     public Task PathToAreaAsync(uint territory, Vector3 center, float radius, bool includeHeight, CancellationToken token,
         MovementOptions? movementOptions = null) =>
@@ -96,6 +112,13 @@ public sealed class MappingTheRealmIpc
     public Task PathToNearestEobjAsync(uint[] eobjIds, CancellationToken token,
         MovementOptions? movementOptions = null) =>
         RunRouteAsync(() => pathToNearestEobj.InvokeFunc(eobjIds, movementOptions), token);
+
+    public Task<int> FindClosestDestinationAsync((uint TerritoryId, Vector3 Position)[] destinations, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        RequireVersion(7);
+        return findClosestDestination.InvokeFunc(destinations, token).WaitAsync(token);
+    }
 
     public Task<bool> CanReachAsync(uint territory, Vector3 position, CancellationToken token,
         MovementOptions? movementOptions = null)
