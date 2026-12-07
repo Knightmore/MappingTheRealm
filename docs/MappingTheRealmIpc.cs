@@ -7,6 +7,7 @@ using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Ipc.Exceptions;
 
 using MovementPolicy = (bool UseMount, bool UseMountRoulette, uint MountId, bool UseFlight, bool UseSprint, uint MinMountDistance, uint MinRunDistance);
+using Mender = (uint BaseId, string Name, uint TerritoryId, System.Numerics.Vector3 Position);
 using PartialPathResult = (bool ReachedDestination, uint TerritoryId, System.Numerics.Vector3 Position);
 
 namespace MappingTheRealm.Ipc;
@@ -27,6 +28,8 @@ public sealed class MappingTheRealmIpc
     private readonly ICallGateSubscriber<uint, Vector3, uint[], MovementOptions?, Task> pathToAnyInteractable;
     private readonly ICallGateSubscriber<uint, Vector3, uint, int, MovementOptions?, Task> pathToHousingInteractable;
     private readonly ICallGateSubscriber<uint, MovementOptions?, Task> pathToEnpc;
+    private readonly ICallGateSubscriber<CancellationToken, Task<Mender[]>> getMenders;
+    private readonly ICallGateSubscriber<MovementOptions?, Task> pathToNearestMender;
     private readonly ICallGateSubscriber<uint, Vector3, CancellationToken, MovementOptions?, Task<bool>> canReach;
     private readonly ICallGateSubscriber<uint[], MovementOptions?, Task> pathToNearestEobj;
     private readonly ICallGateSubscriber<(uint TerritoryId, Vector3 Position)[], CancellationToken, Task<int>> findClosestDestination;
@@ -48,6 +51,8 @@ public sealed class MappingTheRealmIpc
         pathToAnyInteractable = pluginInterface.GetIpcSubscriber<uint, Vector3, uint[], MovementOptions?, Task>("MappingTheRealm.PathToAnyInteractable");
         pathToHousingInteractable = pluginInterface.GetIpcSubscriber<uint, Vector3, uint, int, MovementOptions?, Task>("MappingTheRealm.PathToHousingInteractable");
         pathToEnpc = pluginInterface.GetIpcSubscriber<uint, MovementOptions?, Task>("MappingTheRealm.PathToEnpc");
+        getMenders = pluginInterface.GetIpcSubscriber<CancellationToken, Task<Mender[]>>("MappingTheRealm.GetMenders");
+        pathToNearestMender = pluginInterface.GetIpcSubscriber<MovementOptions?, Task>("MappingTheRealm.PathToNearestMender");
         canReach = pluginInterface.GetIpcSubscriber<uint, Vector3, CancellationToken, MovementOptions?, Task<bool>>("MappingTheRealm.CanReach");
         pathToNearestEobj = pluginInterface.GetIpcSubscriber<uint[], MovementOptions?, Task>("MappingTheRealm.PathToNearestEobj");
         findClosestDestination = pluginInterface.GetIpcSubscriber<(uint TerritoryId, Vector3 Position)[], CancellationToken, Task<int>>(
@@ -113,6 +118,16 @@ public sealed class MappingTheRealmIpc
         MovementOptions? movementOptions = null) =>
         RunRouteAsync(() => pathToNearestEobj.InvokeFunc(eobjIds, movementOptions), token);
 
+    public Task<Mender[]> GetMendersAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        RequireVersion(9);
+        return getMenders.InvokeFunc(token).WaitAsync(token);
+    }
+
+    public Task PathToNearestMenderAsync(CancellationToken token, MovementOptions? movementOptions = null) =>
+        RunRouteAsync(() => pathToNearestMender.InvokeFunc(movementOptions), token, minimumVersion: 9);
+
     public Task<int> FindClosestDestinationAsync((uint TerritoryId, Vector3 Position)[] destinations, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -134,10 +149,10 @@ public sealed class MappingTheRealmIpc
         return getMovementPolicy.InvokeFunc();
     }
 
-    private async Task RunRouteAsync(Func<Task> start, CancellationToken token)
+    private async Task RunRouteAsync(Func<Task> start, CancellationToken token, int minimumVersion = 6)
     {
         token.ThrowIfCancellationRequested();
-        RequireVersion(6);
+        RequireVersion(minimumVersion);
         var route = start();
         using var cancellation = token.Register(Stop);
         await route.WaitAsync(token);

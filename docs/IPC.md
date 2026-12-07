@@ -23,7 +23,7 @@ public async Task GoToVendor(uint enpcId, CancellationToken token)
 
 All route methods complete when travel finishes or fail with an exception. Only one route can run at a time. Cancelling the token passed to a route method calls `Stop`; `Stop` only cancels a route started by your plugin. `IsPathing` reports any active MappingTheRealm route. Housing wards are numbered 1 through 30 and plots 1 through 60 in IPC calls.
 
-Every route method and `CanReachAsync` accepts an optional final `MovementOptions? movementOptions = null` argument. This version of the C# client requires API 6 for route and reachability calls.
+Every route method and `CanReachAsync` accepts an optional final `MovementOptions? movementOptions = null` argument. The C# client requires at least API 6 for route and reachability calls. Newer endpoints have their own minimum versions.
 
 API 7 adds `FindClosestDestinationAsync`, which calls `MappingTheRealm.FindClosestDestination` with signature
 `Task<int>((uint TerritoryId, Vector3 Position)[] destinations, CancellationToken token)`.
@@ -45,14 +45,36 @@ Ties keep input order. The query uses the current player origin and configured m
 | `PathToHousingInteractableAsync(uint territoryId, Vector3 position, uint baseId, int ward, CancellationToken token)` | Travel to the ward and stop in range of the supplied actor base ID near the supplied coordinates. Does not select a plot or interact. |
 | `PathToEnpcAsync(uint enpcId, CancellationToken token)` | Find and move to an ENPC, preferring its placement in the current territory. |
 | `PathToNearestEobjAsync(uint[] eobjIds, CancellationToken token)` | Search known locations across territories, rank by route cost, and move to the first reachable EOBJ. |
+| `GetMendersAsync(CancellationToken token)` | List indexed mender placements. Requires API 9. |
+| `PathToNearestMenderAsync(CancellationToken token)` | Move into interaction range of the lowest estimated-cost reachable mender. Requires API 9. |
 | `CanReachAsync(uint territoryId, Vector3 position, CancellationToken token)` | Check route reachability without moving. |
 | `Stop()` | Cancel the active route if your plugin started it. |
 
 Automatic ENPC and EOBJ searches skip restricted territory placements outside the current territory. For an intentional visit, pass the exact territory ID to `PathToInteractableAsync`. The route needs a supported entrance and any required unlocks.
 
-`ApiVersion` returns 8 for this release. API 4 introduced `PathToArea` and `GetMovementPolicy`. For area routes, pass `false` for horizontal distance or `true` to include height. When changing territories, area routes rank entrances using estimated travel to the target area. Once inside, the route tries a bounded set of candidate endpoints and reports an error if none can be reached.
+`ApiVersion` returns 9 for this build. API 4 introduced `PathToArea` and `GetMovementPolicy`. For area routes, pass `false` for horizontal distance or `true` to include height. When changing territories, area routes rank entrances using estimated travel to the target area. Once inside, the route tries a bounded set of candidate endpoints and reports an error if none can be reached.
 
 API 8 adds `PathToAllowPartial`. It returns `(bool ReachedDestination, uint TerritoryId, Vector3 Position)` after movement stops. `Position` is the live stopping position, and `ReachedDestination` uses the normal 1.5-yalm arrival tolerance in three dimensions. A partial route uses a measured ground waypoint that makes progress toward the goal. The call throws if it cannot find such a waypoint or if movement fails. Use `PathTo` for steps that require arrival.
+
+API 9 adds two mender channels.
+
+| Channel | Raw IPC signature |
+| --- | --- |
+| `MappingTheRealm.GetMenders` | `Task<(uint BaseId, string Name, uint TerritoryId, Vector3 Position)[]>(CancellationToken token)` |
+| `MappingTheRealm.PathToNearestMender` | `Task(MovementOptions? options)` |
+
+The catalog contains one row per indexed placement, including restricted territories. A base ID can appear more than once. Use `TerritoryId`, `Position`, and `BaseId` for actor-aware routing. Catalog entries describe game data and may require unlocks or a specific instance.
+
+```csharp
+var menders = await navigator.GetMendersAsync(token);
+if (menders.FirstOrDefault(mender => mender.TerritoryId == desiredTerritory) is { BaseId: > 0 } mender)
+    await navigator.PathToInteractableAsync(mender.TerritoryId, mender.Position, mender.BaseId, token);
+
+// Or let MTR select the destination.
+await navigator.PathToNearestMenderAsync(token);
+```
+
+Automatic selection ranks menders by estimated route cost from the current player position using the request's movement settings. It skips restricted placements outside the current territory and throws if no candidate qualifies. Travel ends within interaction range, ready for the caller to open the repair menu.
 
 ### Per-request movement options
 
